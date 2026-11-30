@@ -112,7 +112,7 @@ dx build --web --release   # 产物在 target/dx/bang-music-prototype/release/we
 rm -rf target/dx/bang-music-prototype/release/web/public
 ```
 
-`dx` 产出的 `index.html` 里是 `/./assets/...`。发布到 GitHub Pages 项目站点时要改成 `/elemental-scale/assets/...`，压缩包内则保持 `./assets/...` 相对路径——下面三个 workflow 已经各自处理好了。
+`dx` 把 `/./assets/...` 写死了两份：`index.html` 的 `<script>`，以及 assets 里 JS 中的 wasm 加载地址。发布到 GitHub Pages 项目站点时两处都要改成 `/elemental-scale/assets/...`，压缩包内则改成 `./assets/...`——只改 `index.html` 会出现 JS 加载成功、wasm 404 的白屏。下面三个 workflow 已经各自处理好了。
 
 | Workflow | 触发 | 做什么 |
 | --- | --- | --- |

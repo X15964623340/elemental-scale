@@ -51,9 +51,14 @@ jobs:
         run: |
           set -euo pipefail
           PUBLIC=target/dx/bang-music-prototype/release/web/public
-          # dx 产出的是 /./assets/...；项目站点要挂在 /<repo>/ 下
-          sed -i "s|/\\./assets/|/${REPO_NAME}/assets/|g" "$PUBLIC/index.html"
+          # dx 把 /./assets/ 同时写进了 index.html 和 JS 里的 wasm 地址，两处都要改
+          find "$PUBLIC" -type f \( -name '*.html' -o -name '*.js' \) \
+            -exec sed -i "s|/\\./assets/|/${REPO_NAME}/assets/|g" {} +
           touch "$PUBLIC/.nojekyll"
+          if grep -rqF '/./assets/' "$PUBLIC"; then
+            echo "仍有未改写的 /./assets/ 路径" >&2
+            exit 1
+          fi
           grep -o 'src="[^"]*"' "$PUBLIC/index.html"
 
       - name: 推送到 gh-pages
