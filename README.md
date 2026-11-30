@@ -1,3 +1,6 @@
+> **在线跑**：https://x15964623340.github.io/elemental-scale/
+> **下载**：https://github.com/X15964623340/elemental-scale/releases/tag/v0.1.0 （Linux 桌面包 / Web 静态站包）
+
 # 元素音阶 · 像素原型
 
 用 Rust（Dioxus 0.7）复刻 `io.nicestick.bangyinyue`（《棒！音乐》）的界面结构与核心交互。原 App 是**面向零基础用户的音乐创作工具 + 8 节乐理课**：4 个轨道（鼓 / 贝斯 / 和弦 / 旋律）、20+ 种由小动物演奏的音色，写完还能和乐队一起"演出"。这里复刻壳、交互与视觉语言，内容全部是占位数据，实体名一律用化学元素代替（不使用原作品牌与角色名）。

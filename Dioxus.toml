@@ -1,0 +1,7 @@
+[application]
+name = "elemental-scale"
+
+[web.app]
+title = "元素音阶 · 原型"
+
+[web.wasm]
