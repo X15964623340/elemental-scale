@@ -34,7 +34,13 @@ jobs:
           key: dx-0.7.0-${{ runner.os }}
 
       - name: 安装 dioxus-cli
-        run: cargo install dioxus-cli --version 0.7.0 --locked
+        run: |
+          # 命中缓存时 dx 已存在，cargo install 会因同名二进制报错
+          if ! command -v dx >/dev/null 2>&1; then
+            cargo install dioxus-cli --version 0.7.0 --locked
+          else
+            dx --version
+          fi
 
       - name: dx build --web
         run: dx build --web --release
