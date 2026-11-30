@@ -68,14 +68,22 @@ LD_LIBRARY_PATH=vendor ./target/release/bang-music-prototype
 # Web / WASM
 rustup target add wasm32-unknown-unknown
 cargo install dioxus-cli --version 0.7.0 --locked
-dx build --platform web --release   # 产物在 target/dx/.../public
+dx build --web --release   # 产物在 target/dx/.../public
 ```
 
-GitHub Releases 里放桌面压缩包与 Web 静态站压缩包；Web 版解压后任意静态服务器即可托管。Android / iOS 需要各自 SDK 与 NDK，同一份代码可 `dx build --platform android|ios`，本仓库的 CI 只覆盖桌面与 Web。
+注意：`dx` 重新构建时不会清理上一次的哈希产物，旧 wasm/js 会残留在 `public/assets` 里。打包前先删掉再构建：
+
+```bash
+rm -rf target/dx/bang-music-prototype/release/web/public
+```
+
+`dx` 产出的 `index.html` 里是 `/./assets/...`。发布到 GitHub Pages 项目站点时要改成 `/elemental-scale/assets/...`，压缩包内则保持 `./assets/...` 相对路径。
+
+GitHub Releases 里放桌面压缩包与 Web 静态站压缩包；Web 版解压后任意静态服务器即可托管。Android / iOS 需要各自 SDK 与 NDK，同一份代码可 `dx build --android` / `--ios`，本仓库的 CI 只覆盖桌面与 Web。
 
 ## 还没做的
 
-- 音色只有 4 种合成音，原包的 20+ 小动物音色是服务端下发的加密资源。
+- 24 种音色是 Web Audio 参数化合成的近似，原包的小动物音色是服务端下发的加密采样，听感无法等比还原。
 - 没有账号、存档、支付、真实课程内容。
 - 图标仍是字形（♬、▤、✎），上生产要换 SVG 或图标字体。
 
