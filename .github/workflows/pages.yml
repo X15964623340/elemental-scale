@@ -1,0 +1,59 @@
+name: Deploy Pages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deploy:
+    name: 构建并发布到 gh-pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+
+      - name: 缓存 dioxus-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/dx
+          key: dx-0.7.0-${{ runner.os }}
+
+      - name: 安装 dioxus-cli
+        run: cargo install dioxus-cli --version 0.7.0 --locked
+
+      - name: dx build --web
+        run: dx build --web --release
+
+      - name: 修正项目站点资源路径
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          PUBLIC=target/dx/bang-music-prototype/release/web/public
+          # dx 产出的是 /./assets/...；项目站点要挂在 /<repo>/ 下
+          sed -i "s|/\\./assets/|/${REPO_NAME}/assets/|g" "$PUBLIC/index.html"
+          touch "$PUBLIC/.nojekyll"
+          grep -o 'src="[^"]*"' "$PUBLIC/index.html"
+
+      - name: 推送到 gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: target/dx/bang-music-prototype/release/web/public
+          force_orphan: true
