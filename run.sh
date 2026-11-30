@@ -5,4 +5,4 @@ cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 # libxdo 占位库：仅用于链接，桌面端不会调用键盘模拟
 RUSTFLAGS="-L native=$PWD/vendor" cargo build
-LD_LIBRARY_PATH="$PWD/vendor" exec ./target/debug/bang-music-prototype "$@"
+LD_LIBRARY_PATH="$PWD/vendor" exec ./target/debug/elemental-scale "$@"

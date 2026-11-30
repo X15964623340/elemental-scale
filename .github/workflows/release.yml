@@ -58,11 +58,23 @@ jobs:
       - name: 打包
         run: |
           set -euo pipefail
-          mkdir -p out
-          cp target/release/bang-music-prototype out/
-          tar -czf elemental-scale-linux-x86_64.tar.gz -C out bang-music-prototype
+          APP=elemental-scale
+          BUNDLE=elemental-scale-linux-x86_64
+          rm -rf out "$BUNDLE"
+          mkdir -p "out/$BUNDLE"
+          cp "target/release/$APP" "out/$BUNDLE/"
+          cp vendor/libxdo.so "out/$BUNDLE/"
+          cp README.md LICENSE "out/$BUNDLE/"
+          cat > "out/$BUNDLE/run.sh" <<'EOF'
+          #!/usr/bin/env bash
+          cd "$(dirname "$0")"
+          export LD_LIBRARY_PATH="$PWD"
+          exec ./elemental-scale "$@"
+          EOF
+          chmod +x "out/$BUNDLE/run.sh" "out/$BUNDLE/$APP"
+          tar -czf elemental-scale-linux-x86_64.tar.gz -C out "$BUNDLE"
 
-          PUBLIC=target/dx/bang-music-prototype/release/web/public
+          PUBLIC="target/dx/$APP/release/web/public"
           # 压缩包内用相对路径，解压后任意静态服务器都能直接跑；index.html 和 JS 里的 wasm 地址都要改
           find "$PUBLIC" -type f \( -name '*.html' -o -name '*.js' \) \
             -exec sed -i 's|/\./assets/|./assets/|g' {} +

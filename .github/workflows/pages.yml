@@ -50,7 +50,7 @@ jobs:
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
-          PUBLIC=target/dx/bang-music-prototype/release/web/public
+          PUBLIC=target/dx/elemental-scale/release/web/public
           # dx 把 /./assets/ 同时写进了 index.html 和 JS 里的 wasm 地址，两处都要改
           find "$PUBLIC" -type f \( -name '*.html' -o -name '*.js' \) \
             -exec sed -i "s|/\\./assets/|/${REPO_NAME}/assets/|g" {} +
@@ -66,5 +66,5 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_branch: gh-pages
-          publish_dir: target/dx/bang-music-prototype/release/web/public
+          publish_dir: target/dx/elemental-scale/release/web/public
           force_orphan: true

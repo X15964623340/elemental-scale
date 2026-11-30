@@ -13,7 +13,7 @@ Closes #
 - [ ] `./run.sh` 桌面端能启动，目标页面交互正常
 - [ ] `cargo build --release --locked` 通过
 - [ ] `dx build --web --release` 通过
-- [ ] 没有引入原 App 的代码、文案、音色或图片素材
+- [ ] 没有引入第三方代码、文案、音色或图片素材
 
 ## 截图
 

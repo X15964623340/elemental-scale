@@ -38,7 +38,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: 上报产物体积
-        run: ls -lh target/release/bang-music-prototype
+        run: ls -lh target/release/elemental-scale
 
   web:
     name: Web 构建（WASM）
@@ -74,5 +74,5 @@ jobs:
 
       - name: 校验产物
         run: |
-          test -f target/dx/bang-music-prototype/release/web/public/index.html
-          du -sh target/dx/bang-music-prototype/release/web/public
+          test -f target/dx/elemental-scale/release/web/public/index.html
+          du -sh target/dx/elemental-scale/release/web/public

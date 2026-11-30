@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        提之前先确认这份 issue 里**不含**原 App 的素材、密钥或私有内容。
+        提之前先确认这份 issue 里**不含**第三方素材、密钥或私有内容。
 
   - type: dropdown
     id: platform
