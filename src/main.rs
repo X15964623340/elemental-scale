@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+mod midi;
+
 const CSS: &str = r#"
 :root {
   --bg: #f7f5ee;
@@ -85,7 +87,9 @@ button { appearance: none; -webkit-appearance: none; border: 0; background: none
 
 /* 写曲子 */
 .studio-top { display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: var(--card); }
-.studio-top .len { flex: 1; font-size: 12px; letter-spacing: .3px; }
+.studio-top .len { flex: 1; min-width: 0; letter-spacing: .3px; }
+.studio-top .len-a { font-size: 12px; white-space: nowrap; }
+.studio-top .len-b { font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tool {
   width: 34px; height: 34px; border-radius: 9px; background: var(--paper);
   display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer; color: var(--muted);
@@ -96,11 +100,17 @@ button { appearance: none; -webkit-appearance: none; border: 0; background: none
   flex: 1; background: var(--paper); border-radius: 999px; padding: 8px 0;
   font-size: 11.5px; text-align: center; cursor: pointer; color: var(--muted); letter-spacing: .3px;
 }
+.track-tab { position: relative; padding-right: 14px; }
 .track-tab.on { color: #fff; }
+.tab-dot {
+  position: absolute; right: 8px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px;
+  border-radius: 50%; background: var(--muted); opacity: .35;
+}
+.tab-dot.on { background: var(--clay); opacity: 1; }
 .grid-scroll { overflow-x: auto; overflow-y: hidden; padding: 10px 14px 0; }
 .grid-box { min-width: 0; }
 .grid-head { display: grid; grid-template-columns: 34px repeat(16, 1fr); gap: 3px; margin-bottom: 4px; }
-.grid-head .no { font-size: 9px; color: #b3aca0; text-align: center; }
+.grid-head .no { font-size: 9px; color: #b3aca0; text-align: center; cursor: pointer; }
 .grid-row { display: grid; grid-template-columns: 34px repeat(16, 1fr); gap: 3px; margin-bottom: 3px; }
 .rowlab { font-size: 10px; color: var(--muted); display: flex; align-items: center; }
 .cell { height: 24px; background: var(--paper); border-radius: 3px; cursor: pointer; }
@@ -157,6 +167,8 @@ button { appearance: none; -webkit-appearance: none; border: 0; background: none
 .performer img { width: 74px; height: 74px; object-fit: contain; }
 .performer .nm { font-size: 10px; color: var(--ink); margin-top: 8px; letter-spacing: .3px; }
 .performer.active img { animation: bounce .45s steps(2, end) infinite alternate; }
+.performer.quiet { opacity: .45; }
+.performer.quiet img { filter: grayscale(1); }
 @keyframes bounce { from { transform: translateY(0) } to { transform: translateY(-8px) } }
 .band-song { margin: 0 18px; padding: 16px; background: var(--card); border-radius: 14px; }
 .band-song .t { font-size: 14.5px; }
@@ -211,6 +223,7 @@ button { appearance: none; -webkit-appearance: none; border: 0; background: none
 /* 四轨全景 */
 .lanes { padding: 14px 14px 0; }
 .lane-wrap { margin-bottom: 12px; }
+.lane-wrap.muted { opacity: .4; }
 .lane-name { font-size: 10.5px; color: var(--muted); margin-bottom: 6px; }
 .lane { display: flex; gap: 3px; }
 .lane-cell { flex: 1; height: 30px; border-radius: 3px; background: var(--paper); cursor: pointer; }
@@ -242,6 +255,7 @@ button { appearance: none; -webkit-appearance: none; border: 0; background: none
 .mini-name { width: 46px; font-size: 10px; color: var(--muted); }
 .mini-map { flex: 1; display: flex; gap: 3px; }
 .mini-cell { flex: 1; height: 9px; border-radius: 2px; background: var(--paper); }
+.mini-cell.now { background: #f0c3ae; }
 .seek { margin-top: 12px; }
 .seek input { width: 100%; accent-color: #c15f3c; height: 18px; }
 .time-row { display: flex; justify-content: space-between; margin-top: 2px; }
@@ -415,87 +429,121 @@ fn band_img(i: usize) -> String {
 }
 
 
-const AUDIO_JS: &str = r#"
-(function(){
-  if (window.__bnReady) { if (window.__bnResume) window.__bnResume(); return; }
-  window.__bnReady = 1;
-  let ctx = null;
-  const PITCH = [523.25, 493.88, 440.00, 392.00, 349.23, 329.63, 293.66, 261.63];
-  const DRUM_PITCH = [3.0, 2.0, 1.5, 1.0];
-  // kind: 0=打击 1=持续音；w=波形；noise=噪声量；lp/hp=滤波；f=基频；mult=倍频；dur；vol
-  const V = [
-    {k:0, noise:.9, lp:900,  hp:0,    f:70,  mult:1,   dur:.22, vol:.45},
-    {k:0, noise:.8, lp:0,    hp:1500, f:120, mult:1,   dur:.13, vol:.40},
-    {k:1, w:'square', noise:0, f:320, mult:1, dur:.08, vol:.38},
-    {k:1, w:'sine',  noise:.7, hp:2000, f:880, mult:1, dur:.11, vol:.33},
-    {k:0, noise:.6, lp:0,    hp:2500, f:0,   mult:1,   dur:.06, vol:.30},
-    {k:0, noise:.9, lp:400,  hp:0,    f:55,  mult:1,   dur:.35, vol:.50},
-    {k:1, w:'triangle', noise:0, f:0, mult:.25, dur:.32, vol:.55},
-    {k:1, w:'sawtooth', noise:0, f:0, mult:.25, dur:.28, vol:.50},
-    {k:1, w:'sine',     noise:0, f:0, mult:.25, dur:.30, vol:.55},
-    {k:1, w:'square',   noise:0, f:0, mult:.25, dur:.34, vol:.40},
-    {k:1, w:'sawtooth', noise:0, f:0, mult:.25, dur:.24, vol:.50},
-    {k:1, w:'triangle', noise:0, f:0, mult:.25, dur:.18, vol:.50},
-    {k:1, w:'sine',     noise:0, f:0, mult:1,   dur:.50, vol:.42},
-    {k:1, w:'square',   noise:0, f:0, mult:1,   dur:.50, vol:.35},
-    {k:1, w:'triangle', noise:0, f:0, mult:1,   dur:.45, vol:.40},
-    {k:1, w:'triangle', noise:0, f:0, mult:1.25,dur:.30, vol:.35},
-    {k:1, w:'sawtooth', noise:0, f:0, mult:1,   dur:.62, vol:.28},
-    {k:1, w:'sine',     noise:0, f:0, mult:2,   dur:.30, vol:.32},
-    {k:1, w:'sine',     noise:0, f:0, mult:1,   dur:.35, vol:.40},
-    {k:1, w:'square',   noise:0, f:0, mult:1,   dur:.30, vol:.30},
-    {k:1, w:'sawtooth', noise:0, f:0, mult:1,   dur:.30, vol:.32},
-    {k:1, w:'sine',     noise:0, f:0, mult:1.8, dur:.30, vol:.30},
-    {k:1, w:'sine',     noise:0, f:0, mult:1.4, dur:.28, vol:.32},
-    {k:1, w:'square',   noise:0, f:0, mult:1,   dur:.22, vol:.30},
-  ];
-  function ac(){
-    if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); }
-    if (ctx.state === 'suspended') { ctx.resume(); }
-    return ctx;
-  }
-  function burst(a, t, dur, vol, lp, hp){
-    const len = Math.max(1, Math.floor(a.sampleRate * dur));
-    const buf = a.createBuffer(1, len, a.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = a.createBufferSource(); src.buffer = buf;
-    let node = src;
-    if (lp) { const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f; }
-    if (hp) { const f = a.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; node.connect(f); node = f; }
-    const g = a.createGain();
-    node.connect(g); g.connect(a.destination);
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.start(t);
-  }
-  function osc(a, t, freq, dur, type, vol){
-    const o = a.createOscillator(); const g = a.createGain();
-    o.type = type; o.frequency.value = freq;
-    o.connect(g); g.connect(a.destination);
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.start(t); o.stop(t + dur + 0.02);
-  }
-  function playVoice(v, r){
-    const a = ac(); if (!a) return;
-    const p = V[v] || V[0];
-    const t = a.currentTime;
-    const base = p.f ? p.f * (DRUM_PITCH[r] || 1) : (PITCH[r] || 440) * (p.mult || 1);
-    if (p.noise) burst(a, t, p.dur, p.vol * (p.k === 0 ? 1 : .7), p.lp || 0, p.hp || 0);
-    if (p.k === 1) osc(a, t, base, p.dur, p.w || 'sine', p.vol);
-    else if (p.f) osc(a, t, base, p.dur, p.w || 'sine', p.vol * .5);
-  }
-  window.__bnPlay = function(list){
-    ac();
-    for (const item of list) playVoice(item[3] || 0, item[1]);
-  };
-  window.__bnPreview = function(t, r, v){ playVoice(v || 0, r); };
-  window.__bnPreviewVoice = function(v){ playVoice(v, 4); };
-  window.__bnClick = function(){ const a = ac(); if (a) burst(a, a.currentTime, .04, .4, 0, 1800); };
-  window.__bnResume = function(){ ac(); };
-})();
-"#;
+/// 一格是 16 分音符：120 BPM 时一格 0.125 秒
+fn step_secs(bpm: u32) -> f64 {
+    60.0 / bpm.max(30) as f64 / 4.0
+}
+
+fn song_secs(steps: usize, bpm: u32) -> f64 {
+    steps as f64 * step_secs(bpm)
+}
+
+fn mmss(secs: f64) -> String {
+    let total = secs.round().max(0.0) as u32;
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+fn bar_of(step: usize) -> usize {
+    step / 16 + 1
+}
+
+fn beat_of(step: usize) -> usize {
+    (step % 16) / 4 + 1
+}
+
+/// 交给前端调度器的谱面：bpm|格数|节拍器|静音掩码|step:row:voice:track,...
+fn song_spec(tracks: &[TrackGrid], bpm: u32, steps: usize, metro: bool, mutes: &[bool]) -> String {
+    use std::fmt::Write as _;
+    let mut events = String::new();
+    for (ti, tr) in tracks.iter().enumerate() {
+        let cols = tr.cells.first().map(|r| r.len()).unwrap_or(0).min(steps);
+        for (ri, line) in tr.cells.iter().enumerate() {
+            for (si, on) in line.iter().enumerate().take(cols) {
+                if !on {
+                    continue;
+                }
+                if !events.is_empty() {
+                    events.push(',');
+                }
+                let _ = write!(events, "{si}:{ri}:{v}:{ti}", v = tr.voice);
+            }
+        }
+    }
+    let mask: String = mutes.iter().map(|m| if *m { '1' } else { '0' }).collect();
+    format!(
+        "{bpm}|{steps}|{}|{}|{}",
+        if metro { 1 } else { 0 },
+        mask,
+        events
+    )
+}
+
+// 行 → MIDI 音高：row0 = C5(72)，往下是 B4 A4 G4 F4 E4 D4 C4，和音频引擎的 PITCH 表一一对应
+const MELODY_PITCH: [u8; 8] = [72, 71, 69, 67, 65, 64, 62, 60];
+// 镲 / 踩镲 / 军鼓 / 底鼓，走 GM 打击乐通道
+const DRUM_PITCH_MIDI: [u8; 8] = [49, 42, 38, 36, 36, 36, 36, 36];
+const VOICE_PROGRAM: [u8; 24] = [
+    0, 0, 0, 0, 0, 0, // 打击（走通道 10，这里的值不用）
+    32, 38, 32, 32, 33, 34, // 贝斯：低音提琴 / 合成 / 木 / 大管 / 电 / 拨弦
+    0, 16, 46, 24, 88, 10, // 和弦：钢琴 / 风琴 / 竖琴 / 吉他 / 铺底 / 八音盒
+    73, 22, 56, 9, 73, 81, // 旋律：长笛 / 口琴 / 小号 / 钟琴 / 口哨 / Lead
+];
+
+fn midi_bytes(tracks: &[TrackGrid], bpm: u32, steps: usize) -> Vec<u8> {
+    let mut lanes = Vec::new();
+    for tr in tracks.iter() {
+        let is_drum = matches!(tr.track, Track::Drum);
+        let channel = match tr.track {
+            Track::Drum => 9,
+            Track::Bass => 0,
+            Track::Chord => 1,
+            Track::Melody => 2,
+        };
+        lanes.push(midi::Lane {
+            name: tr.track.name().to_string(),
+            channel,
+            is_drum,
+            program: VOICE_PROGRAM.get(tr.voice).copied().unwrap_or(0),
+            pitches: if is_drum { DRUM_PITCH_MIDI } else { MELODY_PITCH },
+            rows: tr.cells.len().min(8),
+            cells: tr.cells.clone(),
+        });
+    }
+    midi::render(bpm, steps, &lanes)
+}
+
+/// 桌面写进 ~/Downloads，Web 触发浏览器下载；返回给用户看的提示和可选的下载脚本
+fn export_midi(tracks: &[TrackGrid], bpm: u32, steps: usize) -> (String, Option<String>) {
+    let bytes = midi_bytes(tracks, bpm, steps);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::io::Write as _;
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        let downloads = std::path::Path::new(&home).join("Downloads");
+        let dir = if downloads.is_dir() {
+            downloads
+        } else {
+            std::path::PathBuf::from(".")
+        };
+        let path = dir.join("elemental-scale.mid");
+        return match std::fs::File::create(&path).and_then(|mut f| f.write_all(&bytes)) {
+            Ok(_) => (format!("已导出 {}", path.display()), None),
+            Err(e) => (format!("导出失败：{e}"), None),
+        };
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let js = format!(
+            "(function(){{const a=document.createElement('a');a.href='data:audio/midi;base64,{b64}';a.download='elemental-scale.mid';document.body.appendChild(a);a.click();a.remove();}})()"
+        );
+        ("已导出 elemental-scale.mid".to_string(), Some(js))
+    }
+}
+
+const AUDIO_JS: &str = include_str!("audio.js");
+
 
 async fn sleep_ms(ms: u64) {
     #[cfg(target_arch = "wasm32")]
@@ -507,14 +555,34 @@ async fn sleep_ms(ms: u64) {
 fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // --export-midi out.mid：不开窗口，直接把默认谱子渲染成 MIDI，方便脚本核对
+        if let Some(i) = std::env::args().position(|a| a == "--export-midi") {
+            let path = std::env::args()
+                .nth(i + 1)
+                .unwrap_or_else(|| "elemental-scale.mid".to_string());
+            match std::fs::write(&path, midi_bytes(&initial_tracks(), 120, 16)) {
+                Ok(_) => {
+                    println!(
+                        "已写入 {path}：4 轨 / 16 格 / 120 BPM / {:.2} 秒",
+                        song_secs(16, 120)
+                    );
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("写入失败：{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
-        let cfg = Config::new()
-            .with_window(
-                WindowBuilder::new()
-                    .with_title("元素音阶 · 像素原型")
-                    .with_inner_size(LogicalSize::new(420.0, 820.0)),
-            )
-            .with_menu(Option::<dioxus::desktop::muda::Menu>::None);
+        let cfg = Config::new().with_window(
+            WindowBuilder::new()
+                .with_title("元素音阶 · 像素原型")
+                .with_inner_size(LogicalSize::new(420.0, 820.0)),
+        );
+        // muda 只在桌面平台导出，Android / iOS 没有菜单 API
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let cfg = cfg.with_menu(Option::<dioxus::desktop::muda::Menu>::None);
         dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
     }
     #[cfg(target_arch = "wasm32")]
@@ -524,62 +592,96 @@ fn main() {
 #[component]
 fn App() -> Element {
     let boot = std::env::var("START_SCREEN").unwrap_or_default();
-    let mut screen = use_signal(move || match boot.as_str() {
+    let screen = use_signal(move || match boot.as_str() {
         "library" => Screen::Library,
         "studio" => Screen::Studio,
         "course" => Screen::Course,
         "band" => Screen::Band,
         _ => Screen::Home,
     });
-    let mut tracks = use_signal(initial_tracks);
-    let mut sel = use_signal(|| 0usize);
-    let mut playing = use_signal(|| false);
+    let tracks = use_signal(initial_tracks);
+    let sel = use_signal(|| 0usize);
+    let playing = use_signal(|| {
+        std::env::var("START_PLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false)
+    });
     let mut step = use_signal(|| 0usize);
-    let mut lesson = use_signal(|| None::<usize>);
+    let lesson = use_signal(|| None::<usize>);
     let member = use_signal(|| false);
-    let mut metro = use_signal(|| false);
-    let mut history = use_signal(|| vec![initial_tracks()]);
-    let mut hpos = use_signal(|| 0usize);
+    let metro = use_signal(|| false);
+    let history = use_signal(|| vec![initial_tracks()]);
+    let hpos = use_signal(|| 0usize);
     let mut toast = use_signal(|| None::<String>);
     let boots = std::env::var("START_SHEET").unwrap_or_default();
-    let mut sheet = use_signal(move || match boots.as_str() {
+    let sheet = use_signal(move || match boots.as_str() {
         "chords" => Some(StudioSheet::Chords),
         "voice" => Some(StudioSheet::Voice),
         "settings" => Some(StudioSheet::Settings),
         _ => None,
     });
-    let mut view_all = use_signal(|| std::env::var("START_ALL").map(|v| !v.is_empty()).unwrap_or(false));
-    let mut len = use_signal(|| 16usize);
-    let mut bpm = use_signal(|| 120u32);
+    let view_all = use_signal(|| std::env::var("START_ALL").map(|v| !v.is_empty()).unwrap_or(false));
+    let len = use_signal(|| 16usize);
+    let bpm = use_signal(|| 120u32);
+    let mutes = use_signal(|| vec![false; 4]);
+
+    // 谱面一改就推给前端调度器；播放中改格子也不会打断正在跑的时钟
+    use_effect(move || {
+        let spec = song_spec(&tracks.read(), bpm(), len(), metro(), &mutes.read());
+        spawn(async move {
+            let js = format!("window.__bnSong && window.__bnSong({spec:?})");
+            let _ = document::eval(&js).await;
+        });
+    });
+
+    // 运输控制：只跟着 playing 走，播放头更新不会重启时钟
+    use_effect(move || {
+        let on = playing();
+        let from = *step.peek();
+        spawn(async move {
+            if on {
+                let js = format!("window.__bnStart && window.__bnStart({from})");
+                let _ = document::eval(&js).await;
+            } else {
+                let _ = document::eval("window.__bnStop && window.__bnStop()").await;
+            }
+        });
+    });
 
     use_future(move || async move {
-        document::eval(AUDIO_JS).await;
+        let _ = document::eval(AUDIO_JS).await;
+        // 脚本注入是异步的，挂载时先补一次谱面，避免首个 effect 抢跑
+        let spec = song_spec(
+            tracks.peek().as_slice(),
+            *bpm.peek(),
+            *len.peek(),
+            *metro.peek(),
+            mutes.peek().as_slice(),
+        );
+        let _ = document::eval(&format!("window.__bnSong && window.__bnSong({spec:?})")).await;
+        if *playing.peek() {
+            let _ = document::eval("window.__bnStart && window.__bnStart(0)").await;
+        }
         loop {
-            sleep_ms(300).await;
-            if !playing() {
+            sleep_ms(60).await;
+            if !*playing.peek() {
                 continue;
             }
-            let ns = (step() + 1) % len();
-            step.set(ns);
-
-            if metro() {
-                document::eval("window.__bnClick && window.__bnClick()").await;
+            // 自愈：脚本还没就绪、或上下文被系统挂起过，重新拉一次时钟。
+            // recv 通道是唯一可靠的取值方式（eval 的 join 值在 WebKit 下恒为 null）。
+            let mut alive = document::eval("dioxus.send(window.__bnPlaying ? window.__bnPlaying() : false)");
+            if let Ok(false) = alive.recv::<bool>().await {
+                let from = *step.peek();
+                let _ = document::eval(&format!("window.__bnStart && window.__bnStart({from})")).await;
             }
-
-            let mut parts: Vec<String> = Vec::new();
-            {
-                let t = tracks.peek();
-                for (ti, tr) in t.iter().enumerate() {
-                    for (ri, row) in tr.cells.iter().enumerate() {
-                        if row[ns] {
-                            parts.push(format!("[{},{},{},{}]", ti, ri, ns, tr.voice));
-                        }
+            // 播放头由音频时钟回报，Rust 只负责把格子染上色
+            let mut clk = document::eval("dioxus.send(window.__bnClock ? window.__bnClock() : '')");
+            if let Ok(s) = clk.recv::<String>().await {
+                if let Some(n) = s.split(',').next().and_then(|x| x.parse::<usize>().ok()) {
+                    if *step.peek() != n {
+                        step.set(n);
                     }
                 }
-            }
-            if !parts.is_empty() {
-                let js = format!("window.__bnPlay && window.__bnPlay([{}])", parts.join(","));
-                document::eval(&js).await;
             }
         }
     });
@@ -605,9 +707,9 @@ fn App() -> Element {
                     match cur {
                         Screen::Home => rsx! { {home_view(screen, member)} },
                         Screen::Library => rsx! { {library_view(screen)} },
-                        Screen::Studio => rsx! { {studio_view(tracks, sel, playing, step, history, hpos, metro, view_all, sheet, len)} },
+                        Screen::Studio => rsx! { {studio_view(tracks, sel, playing, step, history, hpos, metro, view_all, sheet, len, mutes, bpm)} },
                         Screen::Course => rsx! { {course_view(lesson)} },
-                        Screen::Band => rsx! { {band_view(tracks, playing, step)} },
+                        Screen::Band => rsx! { {band_view(tracks, playing, step, bpm, len, mutes)} },
                     }
                 }
 
@@ -647,7 +749,7 @@ fn home_view(mut screen: Signal<Screen>, member: Signal<bool>) -> Element {
             div { class: "composer",
                 div { class: "ph", "描述你想写的曲子，比如「下雨天的 8 小节旋律」…" }
                 div { class: "row",
-                    div { class: "tag", "♪ 16 小节" }
+                    div { class: "tag", "♪ 1 小节 · 16 格" }
                     div { class: "send", onclick: move |_| screen.set(Screen::Studio), "↑" }
                 }
             }
@@ -664,7 +766,7 @@ fn home_view(mut screen: Signal<Screen>, member: Signal<bool>) -> Element {
                     div { class: "dot" }
                     div { class: "rt",
                         div { class: "t", "我的作业 · H₂O" }
-                        div { class: "s", "16 小节 · 120 BPM · 氦 He / 碳 C / 氧 O / 氢 H" }
+                        div { class: "s", "1 小节 · 16 格 · 120 BPM" }
                     }
                     div { class: "arrow", "›" }
                 }
@@ -689,10 +791,10 @@ fn home_view(mut screen: Signal<Screen>, member: Signal<bool>) -> Element {
 
 fn library_view(mut screen: Signal<Screen>) -> Element {
     let works = [
-        ("我的作业 · H₂O", "16 小节 · 氦 He / 碳 C / 氧 O / 氢 H", "#efeae0", 0usize),
-        ("彩虹 · Fe", "8 小节 · 氧氧的和弦练习", "#e7efe5", 2usize),
-        ("鹅的士科 · Ne", "12 小节 · 未发布草稿", "#f3e2d8", 3usize),
-        ("雨夜 · Li", "6 小节 · 只有鼓和贝斯", "#e4e8ee", 1usize),
+        ("我的作业 · H₂O", "1 小节 · 16 格 · 氦 / 碳 / 氧 / 氢", "#efeae0", 0usize),
+        ("彩虹 · Fe", "2 小节 · 氧氧的和弦练习", "#e7efe5", 2usize),
+        ("鹅的士科 · Ne", "3 小节 · 未发布草稿", "#f3e2d8", 3usize),
+        ("雨夜 · Li", "1 小节 · 只有鼓和贝斯", "#e4e8ee", 1usize),
     ];
     rsx! {
         div { class: "page-head",
@@ -733,8 +835,11 @@ fn studio_view(
     mut view_all: Signal<bool>,
     mut sheet: Signal<Option<StudioSheet>>,
     len: Signal<usize>,
+    mut mutes: Signal<Vec<bool>>,
+    bpm: Signal<u32>,
 ) -> Element {
     let idx = sel();
+    let bars = (len() / 16).max(1);
     let grid = tracks.read()[idx].clone();
     let rows = grid.cells.len();
     let color = grid.track.color();
@@ -742,7 +847,10 @@ fn studio_view(
 
     rsx! {
         div { class: "studio-top",
-            div { class: "len", "{len()} 小节 · 00:08" }
+            div { class: "len",
+                div { class: "len-a", "{bars} 小节" }
+                div { class: "len-b", "{len()} 格 · {mmss(song_secs(len(), bpm()))}" }
+            }
             div {
                 class: "tool",
                 onclick: move |_| {
@@ -793,7 +901,7 @@ fn studio_view(
                         let t = tracks.read()[i].track;
                         let cs = tracks.read()[i].cells.clone();
                         rsx! {
-                            div { class: "lane-wrap",
+                            div { class: if mutes.read()[i] { "lane-wrap muted" } else { "lane-wrap" },
                                 div { class: "lane-name", "{t.name()}" }
                                 div { class: "lane",
                                     for s in 0..len() {
@@ -821,12 +929,17 @@ fn studio_view(
                 {
                     let t = tracks.read()[i].track;
                     let on = sel() == i;
+                    let muted = mutes.read()[i];
                     rsx! {
                         div {
                             class: if on { "track-tab on" } else { "track-tab" },
                             style: if on { format!("background:{};", t.color()) } else { String::new() },
                             onclick: move |_| { sel.set(i); },
                             "{t.name()}"
+                            div {
+                                class: if muted { "tab-dot on" } else { "tab-dot" },
+                                onclick: move |e| { e.stop_propagation(); let m = mutes.read()[i]; mutes.write()[i] = !m; },
+                            }
                         }
                     }
                 }
@@ -838,7 +951,17 @@ fn studio_view(
                 div { class: "grid-head",
                     div { class: "rowlab" }
                     for s in 0..len() {
-                        div { class: "no", "{s + 1}" }
+                        div {
+                            class: "no",
+                            onclick: move |_| {
+                                step.set(s);
+                                if *playing.peek() {
+                                    let js = format!("window.__bnStart && window.__bnStart({s})");
+                                    spawn(async move { let _ = document::eval(&js).await; });
+                                }
+                            },
+                            "{s + 1}"
+                        }
                     }
                 }
                 for r in 0..rows {
@@ -858,7 +981,7 @@ fn studio_view(
                                             if !v {
                                                 let vv = tracks.peek()[idx].voice;
                                                 let js = format!("window.__bnPreview && window.__bnPreview({}, {}, {})", idx, r, vv);
-                                                spawn(async move { document::eval(&js).await; });
+                                                spawn(async move { let _ = document::eval(&js).await; });
                                             }
                                             let snap = tracks.read().clone();
                                             let len = {
@@ -902,13 +1025,20 @@ fn studio_view(
 
 
 fn studio_bar(mut playing: Signal<bool>, mut step: Signal<usize>, bpm: Signal<u32>, len: Signal<usize>) -> Element {
+    let bars = (len() / 16).max(1);
     rsx! {
         div { class: "studio-bottom",
-            div { class: "bpm", "{bpm()} BPM" }
-            div { class: "play-big", onclick: move |_| { let p = playing(); playing.set(!p); if p { step.set(0); } },
+            div { class: "bpm", "{bpm()} BPM · {mmss(song_secs(len(), bpm()))}" }
+            div {
+                class: "play-big",
+                onclick: move |_| {
+                    let p = playing();
+                    playing.set(!p);
+                    if p { step.set(0); }
+                },
                 if playing() { "❚❚" } else { "▶" }
             }
-            div { class: "bpm", "第 {step() + 1} / {len()} 小节" }
+            div { class: "bpm", "第 {bar_of(step())} / {bars} 小节 · 第 {beat_of(step())} 拍" }
         }
     }
 }
@@ -953,21 +1083,31 @@ fn band_view(
     tracks: Signal<Vec<TrackGrid>>,
     mut playing: Signal<bool>,
     mut step: Signal<usize>,
+    bpm: Signal<u32>,
+    len: Signal<usize>,
+    mutes: Signal<Vec<bool>>,
 ) -> Element {
     let names = ["鼓手 氦氦", "贝斯 碳碳", "和弦 氧氧", "旋律 氢氢"];
+    let bars = (len() / 16).max(1);
+    let total = song_secs(len(), bpm());
     let t = tracks.read();
-    let lanes: Vec<(String, String, Vec<bool>)> = (0..4)
+    let lanes: Vec<(String, String, Vec<bool>, bool)> = (0..4)
         .map(|i| {
             let tr = &t[i];
             let mut hits = Vec::new();
-            for s in 0..16 {
-                hits.push(tr.cells.iter().any(|r| r[s]));
+            for s in 0..len() {
+                hits.push(tr.cells.iter().any(|r| r.get(s).copied().unwrap_or(false)));
             }
-            (tr.track.name().to_string(), tr.track.color().to_string(), hits)
+            (
+                tr.track.name().to_string(),
+                tr.track.color().to_string(),
+                hits,
+                mutes.read()[i],
+            )
         })
         .collect();
     drop(t);
-    let secs = step() * 10 / 16;
+    let secs = step() as f64 * step_secs(bpm());
     rsx! {
         div { class: "page-head",
             h2 { "我的乐队" }
@@ -977,7 +1117,8 @@ fn band_view(
             div { class: "lights" }
             div { class: "performers",
                 for i in 0..4 {
-                    div { class: if playing() { "performer active" } else { "performer" },
+                    div {
+                        class: if mutes.read()[i] { "performer quiet" } else if playing() { "performer active" } else { "performer" },
                         img { src: band_img(i), alt: "" }
                         div { class: "nm", "{names[i]}" }
                     }
@@ -986,14 +1127,14 @@ fn band_view(
         }
         div { class: "card band-song",
             div { class: "mini",
-                for (nm, color, hits) in lanes.iter() {
+                for (nm, color, hits, muted) in lanes.iter() {
                     div { class: "mini-row",
                         div { class: "mini-name", "{nm}" }
                         div { class: "mini-map",
                             for (i, h) in hits.iter().enumerate() {
                                 div {
-                                    class: "mini-cell",
-                                    style: if *h { format!("background:{};", color) } else { String::new() },
+                                    class: if playing() && step() == i { "mini-cell now" } else { "mini-cell" },
+                                    style: if *h && !*muted { format!("background:{};", color) } else { String::new() },
                                 }
                             }
                         }
@@ -1004,24 +1145,39 @@ fn band_view(
                 input {
                     r#type: "range",
                     min: "0",
-                    max: "15",
+                    max: "{len() - 1}",
                     value: "{step()}",
                     oninput: move |e| {
                         if let Ok(v) = e.value().parse::<usize>() { step.set(v); }
                     },
+                    onchange: move |e| {
+                        if let Ok(v) = e.value().parse::<usize>() {
+                            step.set(v);
+                            if *playing.peek() {
+                                let js = format!("window.__bnStart && window.__bnStart({v})");
+                                spawn(async move { let _ = document::eval(&js).await; });
+                            }
+                        }
+                    },
                 }
             }
             div { class: "time-row",
-                div { class: "tm", "00:{secs:02}" }
-                div { class: "tm", "00:10" }
+                div { class: "tm", "{secs:.1}s" }
+                div { class: "tm", "{total:.1}s" }
             }
             div { class: "transport",
-                div { class: "play-circle", onclick: move |_| { let p = playing(); playing.set(!p); },
+                div {
+                    class: "play-circle",
+                    onclick: move |_| {
+                        let p = playing();
+                        playing.set(!p);
+                        if p { step.set(0); }
+                    },
                     if playing() { "❚❚" } else { "▶" }
                 }
                 div { class: "tinfo",
                     div { class: "tt", "我的作业 · H₂O" }
-                    div { class: "ts", "16 小节 · 120 BPM · He / C / O / H" }
+                    div { class: "ts", "{bars} 小节 · {len()} 格 · {bpm()} BPM · He / C / O / H" }
                 }
                 div { class: "dots", "⋯" }
             }
@@ -1092,7 +1248,7 @@ fn studio_sheet(
                                                 onclick: move |_| {
                                                     tracks.write()[sel()].voice = vi;
                                                     let js = format!("window.__bnPreviewVoice && window.__bnPreviewVoice({})", vi);
-                                                    spawn(async move { document::eval(&js).await; });
+                                                    spawn(async move { let _ = document::eval(&js).await; });
                                                     say(&format!("音色换成 {}", vname));
                                                 },
                                                 div { class: "vn", "{vname}" }
@@ -1132,7 +1288,7 @@ fn studio_sheet(
                                             div { class: "ch-t", "{name}" }
                                             div { class: "ch-d", "{degs}" }
                                             div { class: "ch-b",
-                                                for d in pat.iter() {
+                                                for _ in pat.iter() {
                                                     div { class: "ch-block", style: "background:#c15f3c;" }
                                                 }
                                             }
@@ -1143,18 +1299,19 @@ fn studio_sheet(
                         }
                     } else {
                         h3 { "创作设置" }
-                        div { class: "sub", "免费版最多 64 小节，会员可写到 160" }
-                        div { class: "set-label", "小节数" }
+                        div { class: "sub", "1 小节 = 16 格；免费版最多 4 小节，会员可写到 10" }
+                        div { class: "set-label", "长度" }
                         div { class: "set-row",
-                            for n in [16usize, 32, 64, 160] {
+                            for b in [1usize, 2, 4, 10] {
                                 {
+                                    let n = b * 16;
                                     let on = len() == n;
                                     rsx! {
                                         div {
                                             class: if on { "set-chip on" } else { "set-chip" },
                                             onclick: move |_| {
                                                 if n == 160 && !member() {
-                                                    say("会员可用 · 免费版最多 64 小节");
+                                                    say("会员可用 · 免费版最多 4 小节");
                                                     return;
                                                 }
                                                 {
@@ -1170,30 +1327,44 @@ fn studio_sheet(
                                                 step.set(st);
                                                 len.set(n);
                                                 snap();
-                                                say(&format!("已切换到 {} 小节", n));
+                                                say(&format!("已切换到 {b} 小节（{n} 格）"));
                                             },
-                                            "{n}"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        div { class: "set-label", "速度" }
-                        div { class: "set-row",
-                            for b in [100u32, 120, 140, 160] {
-                                {
-                                    let on = bpm() == b;
-                                    rsx! {
-                                        div {
-                                            class: if on { "set-chip on" } else { "set-chip" },
-                                            onclick: move |_| { bpm.set(b); say(&format!("{} BPM", b)); },
                                             "{b}"
                                         }
                                     }
                                 }
                             }
                         }
-                        div { class: "btn sheet-close", onclick: move |_| sheet.set(None), "完成" }
+                        div { class: "set-label", "速度（播放中改也立刻生效）" }
+                        div { class: "set-row",
+                            for v in [90u32, 100, 120, 140, 160] {
+                                {
+                                    let on = bpm() == v;
+                                    rsx! {
+                                        div {
+                                            class: if on { "set-chip on" } else { "set-chip" },
+                                            onclick: move |_| {
+                                                bpm.set(v);
+                                                say(&format!("{} BPM · 全曲 {}，这个设置不重开时钟也会立刻改每格长度", v, mmss(song_secs(len(), v))));
+                                            },
+                                            "{v}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        div {
+                            class: "btn sheet-close",
+                            onclick: move |_| {
+                                let (msg, js) = export_midi(tracks.read().as_slice(), bpm(), len());
+                                say(&msg);
+                                if let Some(js) = js {
+                                    spawn(async move { let _ = document::eval(&js).await; });
+                                }
+                                sheet.set(None);
+                            },
+                            "导出 MIDI · 4 轨 {len()} 格"
+                        }
                     }
                 }
             }
