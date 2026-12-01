@@ -34,8 +34,17 @@ jobs:
         with:
           key: desktop
 
+      - name: cargo test
+        run: cargo test --locked
+
       - name: cargo build --release
         run: cargo build --release --locked
+
+      - name: MIDI 导出自检
+        run: |
+          ./target/release/elemental-scale --export-midi /tmp/demo.mid
+          test -s /tmp/demo.mid
+          stat -c '%s bytes' /tmp/demo.mid
 
       - name: 上报产物体积
         run: ls -lh target/release/elemental-scale
